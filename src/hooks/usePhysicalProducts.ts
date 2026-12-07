@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { MediaTab } from "@/lib/types";
+import { planProductFormatCoverage, type CoverageProduct } from "@/lib/product-format-coverage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export interface PhysicalProduct {
@@ -81,6 +82,64 @@ export async function upsertPhysicalMediaAtomic(
     throw new Error("upsert_physical_media returned no rows");
   }
   return Array.isArray(data) ? data[0] : data;
+}
+
+/**
+ * Make sure every format on a media_item is backed by the formats of its linked
+ * physical_products (see planProductFormatCoverage). Call after any save that
+ * writes media_items.formats — add, edit, import merge, barcode scan.
+ * Wishlist items and items with no formats are left alone.
+ */
+export async function ensureItemFormatsBacked(userId: string, mediaItemId: string) {
+  const { data: item, error: itemError } = await supabase
+    .from("media_items")
+    .select("id, title, formats, format, barcode, media_type, metadata, wishlist")
+    .eq("id", mediaItemId)
+    .single();
+  if (itemError) throw itemError;
+
+  const { data: copies, error: copiesError } = await supabase
+    .from("media_copies")
+    .select("physical_product_id")
+    .eq("media_item_id", mediaItemId);
+  if (copiesError) throw copiesError;
+
+  let products: CoverageProduct[] = [];
+  const productIds = (copies || []).map((c: any) => c.physical_product_id);
+  if (productIds.length > 0) {
+    const { data, error } = await supabase
+      .from("physical_products")
+      .select("id, formats, barcode, is_multi_title, disc_count, created_at")
+      .in("id", productIds);
+    if (error) throw error;
+    products = (data || []) as CoverageProduct[];
+  }
+
+  const plan = planProductFormatCoverage(item, products);
+  if (plan.action === "none") return plan;
+
+  if (plan.action === "extend") {
+    const { error } = await supabase
+      .from("physical_products")
+      .update({ formats: plan.formats, disc_count: plan.discCount } as any)
+      .eq("id", plan.productId);
+    if (error) throw error;
+    return plan;
+  }
+
+  const meta = (item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata))
+    ? item.metadata as Record<string, any>
+    : {};
+  const editionMeta = meta.edition && typeof meta.edition === "object" ? meta.edition : {};
+  await createPhysicalProductForItem(userId, mediaItemId, {
+    barcode: plan.action === "create" ? item.barcode : null,
+    productTitle: editionMeta.package_title || item.title || "Untitled",
+    formats: plan.formats,
+    mediaType: item.media_type,
+    discCount: plan.discCount,
+    metadata: plan.action === "create" ? meta : {},
+  });
+  return plan;
 }
 
 /**

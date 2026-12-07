@@ -16,6 +16,7 @@ import {
   createMultiMovieProduct,
   createMultiSeasonProduct,
   upsertPhysicalMediaAtomic,
+  ensureItemFormatsBacked,
 } from "@/hooks/usePhysicalProducts";
 import { buildLookupMetadata, getLookupExternalId } from "@/lib/media-item-utils";
 import { buildDiscEntries } from "@/lib/collector-utils";
@@ -597,7 +598,7 @@ export function BulkScanDialog({ activeTab }: BulkScanDialogProps) {
           };
 
           try {
-            await upsertPhysicalMediaAtomic(user.id, {
+            const saved = await upsertPhysicalMediaAtomic(user.id, {
               mediaType: targetMediaType,
               title: item.title!,
               year: item.year ?? null,
@@ -611,6 +612,9 @@ export function BulkScanDialog({ activeTab }: BulkScanDialogProps) {
               metadata,
               edition: item.extraMeta?.edition?.label ?? null,
             });
+            // The RPC may match an existing product/item; make sure every
+            // scanned format (combo packs) ends up on the product.
+            await ensureItemFormatsBacked(user.id, saved.media_item_id);
 
             savedByType[targetMediaType] = (savedByType[targetMediaType] || 0) + 1;
 

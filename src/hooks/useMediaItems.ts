@@ -7,6 +7,7 @@ import { upsertEditionCatalogSeeds } from "@/lib/edition-catalog";
 import { buildImportIdentityKeys } from "@/lib/import-utils";
 import { normalizeImportRowsForInsert } from "@/lib/import-validation";
 import { buildMusicMediaMirrorRow } from "@/lib/music-media-mirror";
+import { ensureItemFormatsBacked } from "@/hooks/usePhysicalProducts";
 
 export type DbMediaItem = Tables<"media_items">;
 
@@ -219,7 +220,12 @@ async function ensureCopyExistsForExistingItem(
     .eq("media_item_id", item.id);
 
   if (countError) throw countError;
-  if ((count ?? 0) > 0) return; // already linked, nothing to do
+  if ((count ?? 0) > 0) {
+    // Already linked — but the merge may have added formats (e.g. a DVD row
+    // merged into an existing Blu-ray item), so extend the product to cover them.
+    await ensureItemFormatsBacked(userId, item.id);
+    return;
+  }
 
   // Orphan — create a product + copy using the merged values.
   const meta = asRecord((mergedUpdate.metadata as Json | null) || item.metadata);
@@ -503,6 +509,7 @@ export function useImportItems() {
 }
 
 export function useUpdateItem() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -512,9 +519,15 @@ export function useUpdateItem() {
         .update(updates)
         .eq("id", id);
       if (error) throw error;
+      // Editing formats (e.g. adding DVD to a Blu-ray title) must keep the
+      // physical product in step, otherwise the new format has no backing copy.
+      if (user && ("formats" in updates || "format" in updates)) {
+        await ensureItemFormatsBacked(user.id, id);
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["media_items"] });
+      queryClient.invalidateQueries({ queryKey: ["physical_products_for_item"] });
     },
   });
 }
