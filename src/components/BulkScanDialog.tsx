@@ -613,8 +613,13 @@ export function BulkScanDialog({ activeTab }: BulkScanDialogProps) {
               edition: item.extraMeta?.edition?.label ?? null,
             });
             // The RPC may match an existing product/item; make sure every
-            // scanned format (combo packs) ends up on the product.
-            await ensureItemFormatsBacked(user.id, saved.media_item_id);
+            // scanned format (combo packs) ends up on the product. The item is
+            // already saved, so a failure here is logged, not counted as a failed scan.
+            try {
+              await ensureItemFormatsBacked(user.id, saved.media_item_id);
+            } catch (coverageErr) {
+              console.error("Format coverage failed after bulk scan save", saved.media_item_id, coverageErr);
+            }
 
             savedByType[targetMediaType] = (savedByType[targetMediaType] || 0) + 1;
 

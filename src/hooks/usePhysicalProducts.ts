@@ -196,7 +196,12 @@ export async function createPhysicalProductForItem(
       format: opts.format || (opts.formats.length > 0 ? opts.formats[0] : null),
     } as any);
 
-  if (mcError) throw mcError;
+  if (mcError) {
+    // Don't leave a product with no copy behind; best-effort, keep the original error.
+    const { error: cleanupError } = await supabase.from("physical_products").delete().eq("id", pp.id);
+    if (cleanupError) console.error("Failed to remove orphan physical_product", pp.id, cleanupError);
+    throw mcError;
+  }
 
   return pp;
 }

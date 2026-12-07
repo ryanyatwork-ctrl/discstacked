@@ -83,7 +83,8 @@ SET target_product_id = (
   JOIN physical_products pp ON pp.id = mc.physical_product_id
   WHERE mc.media_item_id = g.media_item_id
     AND NOT COALESCE(pp.is_multi_title, false)
-  ORDER BY (g.barcode IS NOT NULL AND pp.barcode = g.barcode) DESC, pp.created_at, pp.id
+  -- COALESCE: a NULL comparison (no barcode) would otherwise sort first under DESC.
+  ORDER BY COALESCE(g.barcode IS NOT NULL AND pp.barcode = g.barcode, false) DESC, pp.created_at, pp.id
   LIMIT 1
 )
 WHERE g.has_copy;
@@ -102,7 +103,7 @@ SET
   disc_count = GREATEST(
     COALESCE(pp.disc_count, 1),
     (SELECT count(*) FROM unnest(COALESCE(pp.formats, '{}') || ext.fmts) x
-     WHERE x NOT IN ('Digital', 'UltraViolet'))::int
+     WHERE x IS NOT NULL AND x NOT IN ('Digital', 'UltraViolet'))::int
   )
 FROM (
   SELECT m.target_product_id, array_agg(m.f ORDER BY m.first_ord, m.f) AS fmts
@@ -113,7 +114,8 @@ FROM (
     GROUP BY g.target_product_id, u.f
   ) m
   JOIN physical_products p ON p.id = m.target_product_id
-  WHERE NOT (m.f = ANY (COALESCE(p.formats, '{}')))
+  -- COALESCE: a NULL element in p.formats makes ANY() NULL, which would drop the format.
+  WHERE NOT COALESCE(m.f = ANY (COALESCE(p.formats, '{}')), false)
   GROUP BY m.target_product_id
 ) ext
 WHERE pp.id = ext.target_product_id;
