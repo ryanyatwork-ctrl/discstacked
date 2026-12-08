@@ -7,6 +7,8 @@ import { upsertEditionCatalogSeeds } from "@/lib/edition-catalog";
 import { buildImportIdentityKeys } from "@/lib/import-utils";
 import { normalizeImportRowsForInsert } from "@/lib/import-validation";
 import { buildMusicMediaMirrorRow } from "@/lib/music-media-mirror";
+import { ensureItemFormatsBacked } from "@/hooks/usePhysicalProducts";
+import { toast } from "@/hooks/use-toast";
 
 export type DbMediaItem = Tables<"media_items">;
 
@@ -219,7 +221,17 @@ async function ensureCopyExistsForExistingItem(
     .eq("media_item_id", item.id);
 
   if (countError) throw countError;
-  if ((count ?? 0) > 0) return; // already linked, nothing to do
+  if ((count ?? 0) > 0) {
+    // Already linked — but the merge may have added formats (e.g. a DVD row
+    // merged into an existing Blu-ray item), so extend the product to cover them.
+    // The merge itself is already saved, so a coverage failure must not fail the import.
+    try {
+      await ensureItemFormatsBacked(userId, item.id);
+    } catch (err) {
+      console.error("Format coverage failed after import merge", item.id, err);
+    }
+    return;
+  }
 
   // Orphan — create a product + copy using the merged values.
   const meta = asRecord((mergedUpdate.metadata as Json | null) || item.metadata);
@@ -503,6 +515,7 @@ export function useImportItems() {
 }
 
 export function useUpdateItem() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -512,9 +525,24 @@ export function useUpdateItem() {
         .update(updates)
         .eq("id", id);
       if (error) throw error;
+      // Editing formats (e.g. adding DVD to a Blu-ray title) must keep the
+      // physical product in step, otherwise the new format has no backing copy.
+      // The edit is already saved, so a coverage failure is only a warning.
+      if (user && ("formats" in updates || "format" in updates)) {
+        try {
+          await ensureItemFormatsBacked(user.id, id);
+        } catch (err) {
+          console.error("Format coverage failed after item update", id, err);
+          toast({
+            title: "Saved, but physical copies not updated",
+            description: "The new formats were saved but couldn't be linked to a physical product. Try saving again later.",
+          });
+        }
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["media_items"] });
+      queryClient.invalidateQueries({ queryKey: ["physical_products_for_item"] });
     },
   });
 }
