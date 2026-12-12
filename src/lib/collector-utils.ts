@@ -101,26 +101,55 @@ export function normalizePhysicalFormats(formats: string[] | undefined | null) {
   return (formats || []).filter((format) => format !== "Digital" && format !== "UltraViolet");
 }
 
-export function buildDiscEntries(formats: string[] | undefined | null, discCount?: number | null): DiscEntry[] {
-  const physicalFormats = normalizePhysicalFormats(formats);
-  const totalDiscs = Math.max(discCount || 0, physicalFormats.length === 0 ? 0 : 1);
+const DISC_FORMAT_ORDER = ["4K", "3D", "Blu-ray", "DVD", "Digital Copy Disc", "CD"];
 
-  if (totalDiscs === 0 || physicalFormats.length === 0) return [];
+function discFormatRank(format: string) {
+  const index = DISC_FORMAT_ORDER.indexOf(format);
+  return index === -1 ? DISC_FORMAT_ORDER.length : index;
+}
 
-  const entries: DiscEntry[] = [];
-  const queue = [...physicalFormats];
-  for (let index = 0; index < totalDiscs; index += 1) {
-    const nextFormat = queue[index] || physicalFormats[Math.min(index, physicalFormats.length - 1)] || physicalFormats[0];
-    entries.push({
-      label: `Disc ${index + 1}`,
-      format: nextFormat,
-      condition: "Unknown",
-      missing: false,
-      replacementNeeded: false,
-    });
+/**
+ * One entry per physical disc in the package. Every listed format gets at least
+ * one disc, in collector order (4K, 3D, Blu-ray, DVD, digital copy disc). When
+ * the package has more discs than formats, the extra discs are usually Blu-ray
+ * bonus discs, so they go to Blu-ray when the package has one. Pass
+ * formatCounts (e.g. from Blu-ray.com's per-format disc columns) to be exact.
+ */
+export function buildDiscEntries(
+  formats: string[] | undefined | null,
+  discCount?: number | null,
+  formatCounts?: Partial<Record<string, number>> | null,
+): DiscEntry[] {
+  const physicalFormats = [...new Set(normalizePhysicalFormats(formats))]
+    .sort((a, b) => discFormatRank(a) - discFormatRank(b));
+  if (physicalFormats.length === 0) return [];
+
+  const perFormat: string[] = [];
+  const counted = formatCounts
+    ? physicalFormats.filter((format) => (formatCounts[format] || 0) > 0)
+    : [];
+  if (counted.length > 0) {
+    for (const format of physicalFormats) {
+      const count = Math.max(formatCounts?.[format] || 0, counted.includes(format) ? 0 : 1);
+      for (let i = 0; i < count; i += 1) perFormat.push(format);
+    }
+  } else {
+    perFormat.push(...physicalFormats);
   }
 
-  return entries;
+  // A stated disc count wins; without one, one disc per format.
+  const totalDiscs = discCount && discCount > 0 ? discCount : perFormat.length;
+  const extraFormat = physicalFormats.includes("Blu-ray") ? "Blu-ray" : physicalFormats[0];
+  while (perFormat.length < totalDiscs) perFormat.push(extraFormat);
+  perFormat.sort((a, b) => discFormatRank(a) - discFormatRank(b));
+
+  return perFormat.slice(0, totalDiscs).map((format, index) => ({
+    label: `Disc ${index + 1}`,
+    format,
+    condition: "Unknown",
+    missing: false,
+    replacementNeeded: false,
+  }));
 }
 
 export function deriveEditionLabel(result: Partial<MediaLookupResult>) {

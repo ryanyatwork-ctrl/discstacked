@@ -277,16 +277,30 @@ export function BulkScanDialog({ activeTab }: BulkScanDialogProps) {
           let existingTitle: string | undefined;
           let existingFormats: string[] | undefined;
           if (user) {
-            const { data: existing } = await supabase
-              .from("media_items")
-              .select("title, formats")
-              .eq("user_id", user.id)
-              .eq("barcode", decoded)
-              .limit(1);
-            if (existing && existing.length > 0) {
+            // Package barcodes live on physical_products; older rows only on media_items.
+            const [{ data: existingPackage }, { data: existing }] = await Promise.all([
+              supabase
+                .from("physical_products")
+                .select("product_title, formats")
+                .eq("user_id", user.id)
+                .eq("barcode", decoded)
+                .limit(1),
+              supabase
+                .from("media_items")
+                .select("title, formats")
+                .eq("user_id", user.id)
+                .eq("barcode", decoded)
+                .limit(1),
+            ]);
+            const ownedMatch = existingPackage && existingPackage.length > 0
+              ? { title: existingPackage[0].product_title, formats: existingPackage[0].formats }
+              : existing && existing.length > 0
+              ? { title: existing[0].title, formats: existing[0].formats }
+              : null;
+            if (ownedMatch) {
               alreadyOwned = true;
-              existingTitle = existing[0].title;
-              existingFormats = existing[0].formats || [];
+              existingTitle = ownedMatch.title;
+              existingFormats = ownedMatch.formats || [];
               // Play a different warning tone
               try {
                 const ctx = new AudioContext();
@@ -518,10 +532,17 @@ export function BulkScanDialog({ activeTab }: BulkScanDialogProps) {
     let existingTitle: string | undefined;
     let existingFormats: string[] | undefined;
     if (user) {
-      const { data: existing } = await supabase
-        .from("media_items").select("title, formats")
-        .eq("user_id", user.id).eq("barcode", code).limit(1);
-      if (existing && existing.length > 0) {
+      const [{ data: existingPackage }, { data: existing }] = await Promise.all([
+        supabase.from("physical_products").select("product_title, formats")
+          .eq("user_id", user.id).eq("barcode", code).limit(1),
+        supabase.from("media_items").select("title, formats")
+          .eq("user_id", user.id).eq("barcode", code).limit(1),
+      ]);
+      if (existingPackage && existingPackage.length > 0) {
+        alreadyOwned = true;
+        existingTitle = existingPackage[0].product_title;
+        existingFormats = existingPackage[0].formats || [];
+      } else if (existing && existing.length > 0) {
         alreadyOwned = true;
         existingTitle = existing[0].title;
         existingFormats = existing[0].formats || [];
