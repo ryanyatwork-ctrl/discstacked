@@ -9,6 +9,7 @@ import { normalizeImportRowsForInsert } from "@/lib/import-validation";
 import { buildMusicMediaMirrorRow } from "@/lib/music-media-mirror";
 import { ensureItemFormatsBacked } from "@/hooks/usePhysicalProducts";
 import { toast } from "@/hooks/use-toast";
+import { importMultiFilmSets, isMultiFilmSetRow } from "@/lib/import-sets";
 
 export type DbMediaItem = Tables<"media_items">;
 
@@ -356,12 +357,16 @@ export function useImportItems() {
       // active tab (e.g. TV seasons detected inside a movie import get
       // "tv-season"). Honor that per-row override and strip the marker so it
       // never reaches the DB insert.
-      const rows = normalizeImportRowsForInsert(items, mediaType, user.id);
+      const allRows = normalizeImportRowsForInsert(items, mediaType, user.id);
+      // Multi-film packages ("Doctor Sleep / The Shining") are saved separately:
+      // one package holding each film as its own title.
+      const setRows = mediaType === "cds" ? [] : allRows.filter(isMultiFilmSetRow);
+      const rows = setRows.length > 0 ? allRows.filter((row) => !setRows.includes(row)) : allRows;
 
       // Every media_type the import writes into — the active tab plus any
       // auto-routed types. Replace mode clears all of them so a re-import is a
       // clean slate (otherwise routed TV rows would pile up on each replace).
-      const touchedTypes = Array.from(new Set<string>([mediaType, ...rows.map((r) => r.media_type as string)]));
+      const touchedTypes = Array.from(new Set<string>([mediaType, ...allRows.map((r) => r.media_type as string)]));
 
       if (replace) {
         // Replace mode: nuke the touched types for the user, then rebuild.
@@ -451,7 +456,14 @@ export function useImportItems() {
         } else {
           for (const row of rows) {
             const keys = buildImportIdentityKeys(row as Record<string, any>, mediaType);
-            const existing = keys.map((key) => existingByIdentity.get(key)).find(Boolean);
+            const matched = keys.map((key) => existingByIdentity.get(key)).find(Boolean);
+            // Collector rule: a different barcode is a different package. Never fold
+            // it into an existing edition just because the title and year match.
+            const rowBarcode = String(row.barcode || "").trim();
+            const matchedBarcode = String(matched?.barcode || "").trim();
+            const existing = matched && rowBarcode && matchedBarcode && rowBarcode !== matchedBarcode
+              ? undefined
+              : matched;
 
             if (existing) {
               const merged = mergeImportedRowIntoExisting(existing, row, mediaType);
@@ -485,6 +497,9 @@ export function useImportItems() {
         rowsForCatalog.push(...insertedRows);
       }
 
+      const setResult = await importMultiFilmSets(user.id, setRows, { skipExistingBarcodes: !replace });
+      rowsForCatalog.push(...setRows);
+
       await upsertEditionCatalogSeeds(
         rowsForCatalog
           .filter((row) => Boolean(row.barcode))
@@ -505,7 +520,7 @@ export function useImportItems() {
           })),
       );
 
-      return rows.length;
+      return { count: allRows.length, sets: setResult };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["media_items"] });

@@ -12,13 +12,15 @@ import { Label } from "@/components/ui/label";
 import { checkImportList, importCheckToCsv } from "@/lib/import-validation";
 import type { ImportSourceRow } from "@/lib/import-validation";
 import { prepareImportItemsOneToOne } from "@/lib/import-preview";
+import { annotateMultiFilmSet, getSetContents } from "@/lib/multi-film-sets";
 
 interface ImportDialogProps {
   activeTab: MediaTab;
 }
 
 export function ImportDialog({ activeTab }: ImportDialogProps) {
-  const defaultReplaceExisting = activeTab === "games" || activeTab === "cds" ? false : true;
+  // Never wipe a collection by default: a re-import adds new packages and updates matches.
+  const defaultReplaceExisting = false;
   const [open, setOpen] = useState(false);
   const [previewItems, setPreviewItems] = useState<Record<string, any>[] | null>(null);
   const [rawRowCount, setRawRowCount] = useState(0);
@@ -98,7 +100,11 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
     setPreviewItems((prev) =>
       (prev || []).map((item) => {
         if (item._previewId !== previewId) return item;
-        const next = { ...item, ...patch };
+        let next = { ...item, ...patch };
+        if ("title" in patch && (activeTab === "movies" || activeTab === "music-films") && !item._mediaTypeOverride) {
+          const { set_contents: _oldSet, is_multi_title: _oldMulti, ...restMeta } = (item.metadata || {}) as Record<string, any>;
+          next = annotateMultiFilmSet({ ...next, metadata: restMeta });
+        }
         if (patch.formats) {
           next.format = patch.formats[0] || null;
         }
@@ -129,15 +135,22 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
         : previewItems;
       toast({ title: "Importing…", description: `Saving ${selectedItems.length} reviewed items…` });
       const cleaned = selectedItems.map(({ _previewId, _sourceRow, ...item }) => item);
-      await importMutation.mutateAsync({
+      const outcome = await importMutation.mutateAsync({
         items: cleaned,
         mediaType: activeTab,
         replace: replaceExisting,
       });
+      const sets = outcome.sets;
+      const setNote = sets.packages > 0
+        ? `; ${sets.packages} multi-film set${sets.packages === 1 ? "" : "s"} saved with ${sets.films} films`
+        : "";
+      const setSkipNote = sets.skipped > 0
+        ? `; ${sets.skipped} set${sets.skipped === 1 ? " was" : "s were"} already in your collection`
+        : "";
 
       toast({
         title: "Import complete",
-        description: `${cleaned.length} items imported from ${importFileName || "your file"}${skipBlockedRows ? `; skipped rows ${importCheck.blockedSourceRows.join(", ")}` : ""}.`,
+        description: `${cleaned.length} items imported from ${importFileName || "your file"}${setNote}${setSkipNote}${skipBlockedRows ? `; skipped rows ${importCheck.blockedSourceRows.join(", ")}` : ""}.`,
       });
       resetPreview();
       setOpen(false);
@@ -164,6 +177,7 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
       .some((value) => String(value).toLowerCase().includes(needle));
   });
   const previewRows = filteredPreviewItems.slice(0, 75);
+  const setRowCount = (previewItems || []).filter((item) => getSetContents(item.metadata).length > 1).length;
   const barcodeCount = (previewItems || []).filter((item) => item.barcode).length;
   const destinationCounts = useMemo(
     () => (previewItems || []).reduce<Record<string, number>>((counts, item) => {
@@ -436,15 +450,33 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
                   className="h-8 w-full md:w-72"
                 />
               </div>
-              <div className="flex items-center gap-3">
-                <Switch id="replace-existing" checked={replaceExisting} onCheckedChange={setReplaceExisting} />
-                <Label htmlFor="replace-existing" className="text-sm text-foreground">
-                  Replace existing {TAB_LABELS[activeTab]}
-                </Label>
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-3">
+                  <Switch id="replace-existing" checked={replaceExisting} onCheckedChange={setReplaceExisting} />
+                  <Label htmlFor="replace-existing" className="text-sm text-foreground">
+                    Replace existing {TAB_LABELS[activeTab]}
+                  </Label>
+                </div>
+                {replaceExisting ? (
+                  <p className="flex items-center gap-1 text-[11px] text-destructive">
+                    <AlertTriangle className="h-3 w-3" />
+                    Deletes everything already in {TAB_LABELS[activeTab]} first, including edits and disc notes.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Adds new packages and updates ones you already have.
+                  </p>
+                )}
               </div>
             </div>
+            {setRowCount > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {setRowCount} multi-film set{setRowCount === 1 ? "" : "s"} found. Each set is saved as one package, and every film in it gets its own title.
+              </p>
+            )}
 
-            <div className="rounded-md border border-border overflow-hidden">
+            <div className="rounded-md border border-border overflow-x-auto">
+              <div className="min-w-[680px]">
               <div className="grid grid-cols-[minmax(220px,2fr)_90px_minmax(150px,1.2fr)_minmax(170px,1.3fr)_44px] gap-2 border-b border-border bg-secondary/20 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <span>Title</span>
                 <span>Year</span>
@@ -458,11 +490,18 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
                     key={item._previewId}
                     className="grid grid-cols-[minmax(220px,2fr)_90px_minmax(150px,1.2fr)_minmax(170px,1.3fr)_44px] gap-2 border-b border-border/60 px-3 py-2"
                   >
-                    <Input
-                      value={item.title || ""}
-                      onChange={(e) => updatePreviewItem(item._previewId, { title: e.target.value })}
-                      className="h-8"
-                    />
+                    <div className="min-w-0">
+                      <Input
+                        value={item.title || ""}
+                        onChange={(e) => updatePreviewItem(item._previewId, { title: e.target.value })}
+                        className="h-8"
+                      />
+                      {getSetContents(item.metadata).length > 1 && (
+                        <p className="mt-1 truncate text-[10px] text-primary">
+                          Set of {getSetContents(item.metadata).length}: {getSetContents(item.metadata).map((film) => film.title).join(", ")}
+                        </p>
+                      )}
+                    </div>
                     <Input
                       value={item.year ?? ""}
                       onChange={(e) => updatePreviewItem(item._previewId, { year: e.target.value ? parseInt(e.target.value, 10) || null : null })}
@@ -490,6 +529,7 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
                     </Button>
                   </div>
                 ))}
+              </div>
               </div>
             </div>
 

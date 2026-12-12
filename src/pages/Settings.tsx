@@ -69,7 +69,7 @@ function setSetting<T>(key: string, value: T) {
 
 export default function Settings() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
 
   const { profile, updateProfile } = useProfile();
 

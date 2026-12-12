@@ -33,8 +33,7 @@ export interface MediaLookupResult {
   // Games
   platforms?: string[];
   developer?: string | null;
-  publisher?: string | null;
-  description?: string | null;
+  // publisher and description are shared with books (declared above)
   rating?: number | null;
   // Common
   barcode?: string | null;
