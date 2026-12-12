@@ -21,6 +21,7 @@ import {
   PACKAGE_COMPONENT_CONDITIONS,
   RIP_STATUSES,
   SLIPCOVER_STATUSES,
+  buildDiscEntries,
   digitalCodeStatusProvidesAccess,
   type DiscEntry,
 } from "@/lib/collector-utils";
@@ -114,13 +115,20 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
   const updateItem = useUpdateItem();
   const updatePhysicalProduct = useUpdatePhysicalProduct();
   const { data: physicalProducts = [] } = usePhysicalProductsForItem(item.id);
-  const primaryProduct = physicalProducts[0];
+  // A film can be owned in several packages (editions). Each package keeps its
+  // own discs, case and digital code, so the user picks which one to view/edit.
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const primaryProduct = physicalProducts.find((p: any) => p.id === selectedProductId) || physicalProducts[0];
+  const hasMultiplePackages = physicalProducts.length > 1;
+  // Older imports kept package details on the title itself; that data belongs to
+  // the first package only, never to later editions.
+  const usesItemPackageData = !hasMultiplePackages || primaryProduct?.id === physicalProducts[0]?.id;
 
   const meta = useMemo(() => {
-    const itemMeta = getMetadataFields(item.metadata);
+    const itemMeta = usesItemPackageData ? getMetadataFields(item.metadata) : {};
     const productMeta = getMetadataFields(primaryProduct?.metadata);
     return normalizeMetadataForDisplay({ ...itemMeta, ...productMeta });
-  }, [item.metadata, primaryProduct?.metadata]);
+  }, [item.metadata, primaryProduct?.metadata, usesItemPackageData]);
 
   const [draft, setDraft] = useState<MetadataFields>({});
 
@@ -150,7 +158,7 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
 
   const handleSave = async () => {
     try {
-      const currentMeta = getMetadataFields(item.metadata);
+      const currentMeta = usesItemPackageData ? getMetadataFields(item.metadata) : {};
       const currentProductMeta = getMetadataFields(primaryProduct?.metadata);
       const merged: Record<string, any> = { ...currentMeta, ...currentProductMeta, ...draft };
       const editionObject = {
@@ -184,19 +192,34 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
         }
       }
 
-      const updatePayload: any = {
-        id: item.id,
-        metadata: merged,
-        digital_copy: digitalCodeStatusProvidesAccess(merged.digital_code_status),
-      };
+      const updatePayload: any = { id: item.id };
 
-      if (discFormats.length > 0) {
-        updatePayload.formats = discFormats;
-        updatePayload.format = discFormats[0];
+      if (hasMultiplePackages) {
+        // The title's formats are everything it is owned on, across all packages.
+        const otherFormats = physicalProducts
+          .filter((p: any) => p.id !== primaryProduct?.id)
+          .flatMap((p: any) => p.formats || []);
+        const thisPackageFormats = discFormats.length > 0 ? discFormats : (primaryProduct?.formats || []);
+        const allFormats = [...new Set([...thisPackageFormats, ...otherFormats])];
+        if (allFormats.length > 0) {
+          updatePayload.formats = allFormats;
+          updatePayload.format = item.format && allFormats.includes(item.format) ? item.format : allFormats[0];
+        }
+        const otherHasDigital = physicalProducts
+          .filter((p: any) => p.id !== primaryProduct?.id)
+          .some((p: any) => digitalCodeStatusProvidesAccess(getMetadataFields(p.metadata).digital_code_status));
+        updatePayload.digital_copy = otherHasDigital || digitalCodeStatusProvidesAccess(merged.digital_code_status);
+        if (usesItemPackageData) updatePayload.metadata = { ...getMetadataFields(item.metadata), ...merged };
+      } else {
+        updatePayload.metadata = merged;
+        updatePayload.digital_copy = digitalCodeStatusProvidesAccess(merged.digital_code_status);
+        if (discFormats.length > 0) {
+          updatePayload.formats = discFormats;
+          updatePayload.format = discFormats[0];
+        }
       }
 
-      await updateItem.mutateAsync(updatePayload);
-
+      // Save the package first so the title's format check sees the new discs.
       if (primaryProduct) {
         await updatePhysicalProduct.mutateAsync({
           id: primaryProduct.id,
@@ -207,12 +230,43 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
         } as any);
       }
 
+
+      await updateItem.mutateAsync(updatePayload);
+
       toast({ title: "Details saved!" });
       setEditing(false);
     } catch {
       toast({ title: "Update failed", variant: "destructive" });
     }
   };
+
+  const packagePicker = hasMultiplePackages ? (
+    <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Packages you own">
+      {physicalProducts.map((product: any, index: number) => {
+        const selected = product.id === primaryProduct?.id;
+        const label = product.edition || product.product_title || `Package ${index + 1}`;
+        const formats = (product.formats || []).filter((f: string) => f !== "Digital").join(" + ");
+        return (
+          <button
+            key={product.id}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            disabled={editing}
+            onClick={() => setSelectedProductId(product.id)}
+            className={`max-w-full rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors disabled:opacity-60 ${
+              selected ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"
+            }`}
+          >
+            <span className="block truncate font-medium">{label}</span>
+            <span className="block truncate">
+              {[formats, product.barcode].filter(Boolean).join(" · ") || "No barcode"}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
 
   const hasAnyData =
     meta.editionLabel ||
@@ -241,6 +295,7 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
         <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium flex items-center gap-1">
           <Disc className="w-3 h-3" /> Physical Details
         </p>
+        {packagePicker}
         <Button variant="outline" size="sm" onClick={startEditing} className="gap-1.5 text-xs">
           <Pencil className="w-3 h-3" /> Add collector details
         </Button>
@@ -259,6 +314,7 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
             <Pencil className="w-3 h-3 text-muted-foreground" />
           </Button>
         </div>
+        {packagePicker}
         <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
           {meta.packageTitle && <DetailRow label="Package" value={meta.packageTitle} fullWidth />}
           {meta.editionLabel && <DetailRow label="Edition" value={meta.editionLabel} fullWidth />}
@@ -324,6 +380,7 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
           </Button>
         </div>
       </div>
+      {packagePicker}
 
       <div className="space-y-3">
         <Field label="Package Title">

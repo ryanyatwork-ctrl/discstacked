@@ -1,4 +1,5 @@
 import { mapClzRow } from "@/lib/import-utils";
+import { annotateMultiFilmSet } from "@/lib/multi-film-sets";
 import type { MediaTab } from "@/lib/types";
 
 /**
@@ -47,8 +48,13 @@ export function prepareImportItemsOneToOne(
 
   return items.map((item, index) => {
     const sourceRow = index + 2;
-    const next = {
-      ...item,
+    // Multi-film packages stay ONE row (one package, one barcode); the films it
+    // holds are recorded in metadata.set_contents and become their own titles on save.
+    const isVideo = mediaType === "movies" || mediaType === "music-films";
+    const routedElsewhere = Boolean((item as Record<string, unknown>)._mediaTypeOverride);
+    const withSet: Record<string, any> = isVideo && !routedElsewhere ? annotateMultiFilmSet(item as Record<string, any>) : item;
+    const next: Record<string, any> = {
+      ...withSet,
       _previewId: `${index}-${item.barcode || item.title || "item"}`,
       _sourceRow: sourceRow,
     };

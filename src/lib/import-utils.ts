@@ -574,7 +574,8 @@ export function mapClzRow(raw: Record<string, string>, mediaType?: string) {
       detectedFormats.push(...detectFormats(value));
     } else if (dbCol === "year") {
       const parsed = parseInt(value, 10);
-      if (!isNaN(parsed)) mapped.year = parsed;
+      // Blu-ray.com exports box sets with year 0; treat that as unknown.
+      if (!isNaN(parsed) && parsed > 0) mapped.year = parsed;
     } else if (dbCol === "rating") {
       const parsed = parseFloat(value);
       if (!isNaN(parsed)) mapped.rating = parsed;
@@ -813,7 +814,15 @@ export function mapClzRow(raw: Record<string, string>, mediaType?: string) {
     if (mediaType === "movies" || mediaType === "music-films" || !mediaType) {
       const discCountNum = parseInt(metadata.disc_count || "0", 10) || uniqueFormats.length || 1;
       if (!(metadata as any).discs || (metadata as any).discs.length === 0) {
-        (metadata as any).discs = buildDiscEntries(uniqueFormats, discCountNum);
+        const countOf = (value: unknown) => {
+          const n = parseInt(String(value ?? "0"), 10);
+          return Number.isFinite(n) && n > 0 ? n : 0;
+        };
+        (metadata as any).discs = buildDiscEntries(uniqueFormats, discCountNum, {
+          "4K": countOf(metadata["4k_discs"]),
+          "Blu-ray": countOf(metadata.bluray_discs),
+          DVD: countOf(metadata.dvd_discs),
+        });
       }
     }
 

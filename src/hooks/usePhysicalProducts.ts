@@ -213,6 +213,33 @@ export async function createPhysicalProductForItem(
  *
  * media_type is always 'movies' here — multi-movie packs are by definition movies.
  */
+/**
+ * Exact (case-insensitive) title match for linking a film to a package. The
+ * year must agree when both sides have one, so "Halloween" (1978) never links
+ * to "Halloween" (2018).
+ */
+async function findItemsByTitleAndYear(
+  userId: string,
+  mediaType: string,
+  title: string,
+  year: number | null | undefined,
+): Promise<{ id: string }[]> {
+  const escaped = title.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  let query = supabase
+    .from("media_items")
+    .select("id, year")
+    .eq("user_id", userId)
+    .eq("media_type", mediaType)
+    .ilike("title", escaped)
+    .order("created_at", { ascending: true })
+    .limit(5);
+  if (year) query = query.or(`year.eq.${year},year.is.null`);
+  const { data } = await query;
+  const rows = (data || []) as { id: string; year: number | null }[];
+  const exactYear = year ? rows.find((row) => row.year === year) : undefined;
+  return exactYear ? [exactYear] : rows.slice(0, 1);
+}
+
 export async function createMultiMovieProduct(
   userId: string,
   product: {
@@ -238,26 +265,42 @@ export async function createMultiMovieProduct(
     crew?: any;
   }[]
 ): Promise<{ physicalProduct: any; mediaItemIds: string[] }> {
-  // Create the physical product
-  const { data: pp, error: ppError } = await supabase
-    .from("physical_products")
-    .insert({
-      user_id: userId,
-      barcode: product.barcode || null,
-      product_title: product.productTitle,
-      formats: product.formats,
-      media_type: product.mediaType,
-      is_multi_title: true,
-      disc_count: product.discCount || movies.length,
-      purchase_date: product.purchaseDate || null,
-      purchase_price: product.purchasePrice || null,
-      purchase_location: product.purchaseLocation || null,
-      metadata: product.metadata || {},
-    } as any)
-    .select()
-    .single();
+  // Rescanning a set you already own reuses that package instead of making a twin.
+  let pp: any = null;
+  const setBarcode = (product.barcode || "").trim();
+  if (setBarcode) {
+    const { data: existingProduct } = await supabase
+      .from("physical_products")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("barcode", setBarcode)
+      .order("created_at", { ascending: true })
+      .limit(1);
+    if (existingProduct && existingProduct.length > 0) pp = existingProduct[0];
+  }
 
-  if (ppError) throw ppError;
+  if (!pp) {
+    const { data: inserted, error: ppError } = await supabase
+      .from("physical_products")
+      .insert({
+        user_id: userId,
+        barcode: setBarcode || null,
+        product_title: product.productTitle,
+        formats: product.formats,
+        media_type: product.mediaType,
+        is_multi_title: true,
+        disc_count: product.discCount || movies.length,
+        purchase_date: product.purchaseDate || null,
+        purchase_price: product.purchasePrice || null,
+        purchase_location: product.purchaseLocation || null,
+        metadata: product.metadata || {},
+      } as any)
+      .select()
+      .single();
+
+    if (ppError) throw ppError;
+    pp = inserted;
+  }
 
   const mediaItemIds: string[] = [];
 
@@ -278,13 +321,7 @@ export async function createMultiMovieProduct(
         mediaItemId = existing[0].id;
       } else {
         // Also check by title as fallback (legacy items without external_id)
-        const { data: titleMatch } = await supabase
-          .from("media_items")
-          .select("id")
-          .eq("user_id", userId)
-          .eq("media_type", product.mediaType)
-          .ilike("title", movie.title)
-          .limit(1);
+        const titleMatch = await findItemsByTitleAndYear(userId, product.mediaType, movie.title, movie.year);
 
         if (titleMatch && titleMatch.length > 0) {
           mediaItemId = titleMatch[0].id;
@@ -329,13 +366,7 @@ export async function createMultiMovieProduct(
       }
     } else {
       // No tmdb_id, search by title
-      const { data: titleMatch } = await supabase
-        .from("media_items")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("media_type", product.mediaType)
-        .ilike("title", movie.title)
-        .limit(1);
+      const titleMatch = await findItemsByTitleAndYear(userId, product.mediaType, movie.title, movie.year);
 
       if (titleMatch && titleMatch.length > 0) {
         mediaItemId = titleMatch[0].id;
@@ -560,7 +591,8 @@ export function usePhysicalProductsForItem(mediaItemId: string | undefined) {
       const { data: products, error: ppError } = await supabase
         .from("physical_products")
         .select("*")
-        .in("id", ppIds);
+        .in("id", ppIds)
+        .order("created_at", { ascending: true });
 
       if (ppError) throw ppError;
 
