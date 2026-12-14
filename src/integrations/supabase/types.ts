@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           barcode: string
           created_at: string
+          created_by: string | null
           disc_count: number | null
           edition: string | null
           external_id: string | null
@@ -37,6 +38,7 @@ export type Database = {
         Insert: {
           barcode: string
           created_at?: string
+          created_by?: string | null
           disc_count?: number | null
           edition?: string | null
           external_id?: string | null
@@ -56,6 +58,7 @@ export type Database = {
         Update: {
           barcode?: string
           created_at?: string
+          created_by?: string | null
           disc_count?: number | null
           edition?: string | null
           external_id?: string | null
