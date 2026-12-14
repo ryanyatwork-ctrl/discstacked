@@ -53,14 +53,14 @@ This repo is configured for a static Cloudflare Pages project named `discstacked
 
 - Build command: `npm run build:cloudflare`
 - Build output directory: `dist`
-- Node version: `22` via [.node-version](/D:/Projects/DiscStacked/.node-version)
-- Pages config: [wrangler.toml](/D:/Projects/DiscStacked/wrangler.toml)
-- SPA routing: [public/_redirects](/D:/Projects/DiscStacked/public/_redirects)
-- Security headers: [public/_headers](/D:/Projects/DiscStacked/public/_headers)
+- Node version: `22` via [.node-version](.node-version)
+- Pages config: [wrangler.toml](wrangler.toml)
+- SPA routing: [public/_redirects](public/_redirects)
+- Security headers: [public/_headers](public/_headers)
 
 ### GitHub Actions behavior
 
-The repo includes [cloudflare-pages.yml](/D:/Projects/DiscStacked/.github/workflows/cloudflare-pages.yml), which:
+The repo includes [cloudflare-pages.yml](.github/workflows/cloudflare-pages.yml), which:
 
 - runs `npm test` on pushes, pull requests, and manual runs
 - builds the app before deployment
@@ -79,15 +79,16 @@ The API token needs `Account -> Cloudflare Pages -> Edit` permissions.
 
 ## Operations Notes
 
+- Production URL: https://discstacked.app
 - Production custom domains: `discstacked.app` and `www.discstacked.app`
 - Share links and auth redirects use `window.location.origin`, so they follow the active host automatically.
 - Google Analytics only initializes on the two production custom domains. Preview deployments stay quieter and do not send production GA pageviews.
 
 Decommission runbooks:
 
-- [Cloudflare post-cutover notes](/D:/Projects/DiscStacked/docs/cloudflare-pages-migration.md)
-- [Vercel decommission checklist](/D:/Projects/DiscStacked/docs/decommission-vercel.md)
-- [Lovable decommission checklist](/D:/Projects/DiscStacked/docs/decommission-lovable.md)
+- [Cloudflare post-cutover notes](docs/cloudflare-pages-migration.md)
+- [Vercel decommission checklist](docs/decommission-vercel.md)
+- [Lovable decommission checklist](docs/decommission-lovable.md)
 
 ## Validation
 

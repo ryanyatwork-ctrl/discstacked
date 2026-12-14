@@ -2,9 +2,11 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AppFooter } from "@/components/AppFooter";
+import { usePageSeo } from "@/hooks/usePageSeo";
 
 export default function Terms() {
   const navigate = useNavigate();
+  usePageSeo({ canonicalPath: "/terms" });
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <header className="sticky top-0 z-50 bg-background/95 backdrop-blur-sm border-b border-border">
