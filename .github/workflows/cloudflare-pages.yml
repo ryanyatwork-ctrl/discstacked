@@ -35,7 +35,30 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Chromium's system deps come from Ubuntu's own archive. The runner's
+          # preinstalled packages.microsoft.com source is not needed and has
+          # returned HTTP 403, failing apt-get update, so drop it first.
+          ms_sources="$(sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ || true)"
+          for f in /etc/apt/sources.list.d/microsoft-prod.list $ms_sources; do
+            if [ -e "$f" ]; then
+              echo "Removing apt source $f"
+              sudo rm -f "$f"
+            fi
+          done
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "::warning::Playwright install attempt $attempt failed."
+            if [ "$attempt" -lt 3 ]; then
+              sleep 15
+            fi
+          done
+          echo "::error::Playwright install failed after 3 attempts."
+          exit 1
 
       - name: Run end-to-end smoke tests
         run: npm run test:e2e
