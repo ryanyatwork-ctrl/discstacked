@@ -113,6 +113,12 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
       }
 
       const prepared = prepareImportItems(rawItems);
+      // Digital library catalogs (Fandango / Movies Anywhere) merge into the
+      // collection: tie to the physical record when one exists, otherwise a
+      // digital-only entry. Replace mode would delete the physical library,
+      // so it is forced off for these files.
+      const digitalCount = prepared.filter((item) => item.metadata?.digital_library).length;
+      if (digitalCount > 0) setReplaceExisting(false);
       setPreviewItems(prepared);
       setRawRowCount(rawItems.length);
       setImportFileName(file.name);
@@ -155,12 +161,19 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
     try {
       toast({ title: "Importing…", description: `Saving ${previewItems.length} reviewed items…` });
       const cleaned = previewItems.map(({ _previewId, ...item }) => item);
-      await importMutation.mutateAsync({
+      const result = await importMutation.mutateAsync({
         items: cleaned,
         mediaType: activeTab,
         replace: replaceExisting,
       });
 
+      if (result?.ambiguousDigital?.length > 0) {
+        toast({
+          title: `${result.ambiguousDigital.length} digital title${result.ambiguousDigital.length === 1 ? "" : "s"} need${result.ambiguousDigital.length === 1 ? "s" : ""} a manual match`,
+          description: `More than one possible physical record, so these were added as digital-only instead of guessing: ${result.ambiguousDigital.slice(0, 8).join(", ")}${result.ambiguousDigital.length > 8 ? ", ..." : ""}`,
+          variant: "destructive",
+        });
+      }
       toast({
         title: "Import complete",
         description: `${cleaned.length} items imported from ${importFileName || "your file"} into ${TAB_LABELS[activeTab]}.`,
@@ -191,6 +204,8 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
   });
   const previewRows = filteredPreviewItems.slice(0, 75);
   const barcodeCount = (previewItems || []).filter((item) => item.barcode).length;
+  const digitalPreviewCount = (previewItems || []).filter((item) => item.metadata?.digital_library).length;
+  const digitalSourcesPreview = [...new Set((previewItems || []).flatMap((item) => item.metadata?.digital_sources || []))];
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (!nextOpen) resetPreview(); }}>
@@ -345,12 +360,19 @@ export function ImportDialog({ activeTab }: ImportDialogProps) {
                 />
               </div>
               <div className="flex items-center gap-3">
-                <Switch id="replace-existing" checked={replaceExisting} onCheckedChange={setReplaceExisting} />
+                <Switch id="replace-existing" checked={replaceExisting} onCheckedChange={setReplaceExisting} disabled={digitalPreviewCount > 0} />
                 <Label htmlFor="replace-existing" className="text-sm text-foreground">
                   Replace existing {TAB_LABELS[activeTab]}
                 </Label>
               </div>
             </div>
+
+            {digitalPreviewCount > 0 && (
+              <div className="rounded-md border border-border/60 bg-secondary/20 p-3 text-xs text-muted-foreground">
+                <p className="font-medium text-foreground">Digital library import{digitalSourcesPreview.length > 0 ? ` (${digitalSourcesPreview.join(" + ")})` : ""}</p>
+                <p>{digitalPreviewCount} digital titles will merge into your collection: tied to the physical record when you own the disc, added as digital-only entries showing where they live when you don't. Replace existing is off and locked for this file so your physical library is untouched. Ambiguous matches are reported after import, never guessed.</p>
+              </div>
+            )}
 
             <div className="rounded-md border border-border overflow-hidden">
               <div className="grid grid-cols-[minmax(220px,2fr)_90px_minmax(150px,1.2fr)_minmax(170px,1.3fr)_44px] gap-2 border-b border-border bg-secondary/20 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">

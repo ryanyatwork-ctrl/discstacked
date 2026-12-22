@@ -37,6 +37,12 @@ const COLUMN_MAP: Record<string, string> = {
   "video format": "format",
   edition: "edition",
   version: "edition",
+  "edition/notes": "_edition_notes",
+  "edition notes": "_edition_notes",
+  source: "_source",
+  "digital source": "_digital_source",
+  "library source": "_digital_source",
+  "digital library": "_digital_source",
   genre: "genre",
   genres: "genre",
   rating: "rating",
@@ -339,6 +345,35 @@ export function detectTvFromTitle(rawTitle: string, edition?: string | null): Tv
   return null;
 }
 
+/**
+ * Digital library services whose exports/catalogs can be imported as owned
+ * digital copies (Fandango at Home, Movies Anywhere, ...). A row whose
+ * Source / Digital Source / Digital Platform names one of these is a digital
+ * library entry, never a physical disc.
+ */
+const DIGITAL_LIBRARY_SOURCES: Record<string, string> = {
+  "fandango": "Fandango",
+  "fandango at home": "Fandango",
+  "vudu": "Fandango",
+  "vudu / fandango": "Fandango",
+  "fandango / vudu": "Fandango",
+  "movies anywhere": "Movies Anywhere",
+  "apple tv": "Apple TV",
+  "apple tv / itunes": "Apple TV",
+  "itunes": "Apple TV",
+  "prime video": "Prime Video",
+  "amazon prime video": "Prime Video",
+  "google play": "Google Play",
+  "youtube": "Google Play",
+  "microsoft": "Microsoft",
+  "ultraviolet": "UltraViolet",
+};
+
+export function canonicalDigitalSource(value: unknown): string | null {
+  const key = String(value || "").toLowerCase().trim().replace(/\s+/g, " ");
+  return DIGITAL_LIBRARY_SOURCES[key] || null;
+}
+
 /** Detect ALL physical formats from a string (edition, audio tracks, format column) */
 export function detectFormats(value: string): string[] {
   const v = value.toLowerCase();
@@ -373,6 +408,7 @@ export function detectFormats(value: string): string[] {
   ) {
     found.push("Digital Copy Disc", "Digital");
   } else if (
+    v.trim() === "digital" ||
     v.includes("digital copy") ||
     v.includes("digital code") ||
     v.includes("digital hd") ||
@@ -539,6 +575,15 @@ export function buildImportIdentityKeys(item: Record<string, any>, mediaType?: s
     return [...new Set(keys)];
   }
 
+  // Digital library rows: edition distinguishes owned cuts (theatrical vs
+  // extended) when both live in Fandango/Movies Anywhere, so the edition key
+  // comes first for in-file merging. The plain title+year key stays as a
+  // fallback so the row still ties to an existing physical record, which
+  // usually carries no edition text.
+  const editionKey = normalizeIdentityPart(item.metadata?.edition || "");
+  if (item.metadata?.digital_library && editionKey) {
+    keys.push(`title::${normalizedTitle}::${yearKey}::edition::${editionKey}`);
+  }
   keys.push(`title::${normalizedTitle}::${yearKey}`);
   return [...new Set(keys)];
 }
@@ -758,6 +803,46 @@ export function mapClzRow(raw: Record<string, string>, mediaType?: string) {
     mapped.want_to_watch = false;
   }
 
+  // Digital library rows (Fandango / Movies Anywhere catalogs): a Source
+  // naming a digital service means this row is an owned digital copy. It must
+  // import as format Digital with the source tagged -- never default to
+  // Blu-ray like a physical CLZ row with no format column.
+  // Only an explicit Source / Digital Source column marks a digital-library
+  // row. A physical disc whose digital code redeemed at Apple TV also carries
+  // digital_code_platform, and must keep its disc formats untouched.
+  const digitalSource = canonicalDigitalSource(
+    metadata.digital_source || metadata.source,
+  );
+  if (digitalSource) {
+    (metadata as any).digital_sources = [digitalSource];
+    (metadata as any).digital_library = true;
+    metadata.source = digitalSource;
+    metadata.digital_code_platform = digitalSource;
+    if (!metadata.digital_code_status) metadata.digital_code_status = "Used / Redeemed";
+    delete metadata.digital_source;
+    mapped.digital_copy = true;
+    const physicalFormats = detectedFormats.filter((f) => f !== "Digital");
+    detectedFormats.length = 0;
+    detectedFormats.push(...physicalFormats, "Digital");
+  }
+
+  // "Edition/Notes" (digital catalogs): a bare year is the release year,
+  // anything else is edition text worth preserving.
+  if (metadata.edition_notes) {
+    const notes = String(metadata.edition_notes).trim();
+    delete metadata.edition_notes;
+    const yearOnly = notes.match(/^(19\d\d|20\d\d)$/);
+    if (yearOnly) {
+      if (!mapped.year) mapped.year = parseInt(yearOnly[1], 10);
+    } else if (notes) {
+      const yearInNotes = notes.match(/\b(19\d\d|20\d\d)\b/);
+      if (yearInNotes && !mapped.year) mapped.year = parseInt(yearInNotes[1], 10);
+      metadata.edition = metadata.edition && metadata.edition !== notes
+        ? `${metadata.edition}; ${notes}`
+        : notes;
+    }
+  }
+
   let uniqueFormats: string[] = [];
 
   // For games, use platform as the format instead of media format detection
@@ -850,7 +935,8 @@ export function mapClzRow(raw: Record<string, string>, mediaType?: string) {
       }
     }
 
-    if (mediaType === "movies" || mediaType === "music-films" || !mediaType) {
+    const digitalOnly = (metadata as any).digital_library && uniqueFormats.every((f) => f === "Digital");
+    if (!digitalOnly && (mediaType === "movies" || mediaType === "music-films" || !mediaType)) {
       const discCountNum = parseInt(metadata.disc_count || "0", 10) || uniqueFormats.length || 1;
       if (!(metadata as any).discs || (metadata as any).discs.length === 0) {
         (metadata as any).discs = buildDiscEntries(uniqueFormats, discCountNum);
@@ -930,10 +1016,19 @@ export function mergeDuplicates(items: Record<string, any>[], mediaType?: MediaT
       if (!existing.barcode && item.barcode) existing.barcode = item.barcode;
       if (!existing.notes && item.notes) existing.notes = item.notes;
       if (!existing.platform && item.platform) existing.platform = item.platform;
+      const mergedDigitalSources = collectStringValues([
+        existing.metadata?.digital_sources,
+        item.metadata?.digital_sources,
+      ]);
       existing.metadata = {
         ...(existing.metadata || {}),
         ...(item.metadata || {}),
+        ...(mergedDigitalSources.length > 0
+          ? { digital_sources: mergedDigitalSources, digital_library: true }
+          : {}),
       };
+      if (item.digital_copy) existing.digital_copy = true;
+      if (!existing.year && item.year) existing.year = item.year;
       if ((item.title || "").length > (existing.title || "").length) {
         existing.title = item.title;
       }

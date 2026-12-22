@@ -41,6 +41,7 @@ type MetadataFields = {
   obi_status?: string;
   digital_code_status?: string;
   digital_code_platform?: string;
+  digital_sources?: string[];
   rip_status?: string;
   rip_notes?: string;
   physical_notes?: string;
@@ -283,6 +284,9 @@ export function PhysicalMediaDetails({ item }: PhysicalMediaDetailsProps) {
             <div className="col-span-2">
               <DiscEditor discs={meta.discs} onChange={() => {}} readOnly />
             </div>
+          )}
+          {Array.isArray(meta.digital_sources) && meta.digital_sources.length > 0 && (
+            <DetailRow label="Digital Library" value={meta.digital_sources.join(" + ")} fullWidth />
           )}
           {meta.digital_code_status && meta.digital_code_status !== "Not Included" && (
             <DetailRow

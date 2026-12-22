@@ -4,7 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { MediaTab, dbMediaTypesForTab } from "@/lib/types";
 import type { Json, Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import { upsertEditionCatalogSeeds } from "@/lib/edition-catalog";
-import { buildImportIdentityKeys } from "@/lib/import-utils";
+import { buildImportIdentityKeys, normalizeTitle } from "@/lib/import-utils";
 import { buildMusicMediaMirrorRow } from "@/lib/music-media-mirror";
 
 export type DbMediaItem = Tables<"media_items">;
@@ -88,6 +88,15 @@ function mergeImportedMetadata(
     next.source = incoming.source || existing.source || "import";
   }
 
+  const mergedDigitalSources = uniqueStrings([
+    existing.digital_sources,
+    incoming.digital_sources,
+  ]);
+  if (mergedDigitalSources.length > 0) {
+    next.digital_sources = mergedDigitalSources;
+    next.digital_library = true;
+    if (!next.digital_code_platform) next.digital_code_platform = mergedDigitalSources[0];
+  }
   if (mediaType === "cds") {
     next.artist = incoming.artist || existing.artist;
     next.label = incoming.label || existing.label;
@@ -111,8 +120,12 @@ function mergeImportedRowIntoExisting(
     mergedFormats,
   );
 
+  const incomingIsDigital = Boolean(asRecord((incoming.metadata as Json | null) || null).digital_library);
   return {
-    title: incoming.title || existing.title,
+    // A digital catalog title ("Marvel Studios' Thor") must not rename the
+    // physical record it ties to.
+    title: incomingIsDigital ? (existing.title || incoming.title) : (incoming.title || existing.title),
+    digital_copy: Boolean(existing.digital_copy || incoming.digital_copy),
     year: incoming.year ?? existing.year,
     genre: incoming.genre || existing.genre,
     rating: incoming.rating ?? existing.rating,
@@ -402,6 +415,7 @@ export function useImportItems() {
       }
 
       const rowsForCatalog: Partial<TablesInsert<"media_items">>[] = [];
+      let ambiguousDigital: string[] = [];
 
       if (replace) {
         const insertedRows = await insertMediaItemsWithMirrors(user.id, rows, mediaType);
@@ -441,13 +455,36 @@ export function useImportItems() {
 
         const rowsToInsert: Partial<TablesInsert<"media_items">>[] = [];
         const updatesToApply: { existing: DbMediaItem; data: TablesUpdate<"media_items"> }[] = [];
+        const existingByTitle = new Map<string, DbMediaItem[]>();
+        for (const existing of existingItems) {
+          const key = normalizeTitle(existing.title || "");
+          if (!key) continue;
+          if (!existingByTitle.has(key)) existingByTitle.set(key, []);
+          existingByTitle.get(key)!.push(existing);
+        }
 
         if (mediaType === "cds") {
           rowsToInsert.push(...rows);
         } else {
           for (const row of rows) {
             const keys = buildImportIdentityKeys(row as Record<string, any>, mediaType);
-            const existing = keys.map((key) => existingByIdentity.get(key)).find(Boolean);
+            let existing = keys.map((key) => existingByIdentity.get(key)).find(Boolean);
+            // Digital catalogs rarely carry a year, so title+year identity
+            // misses the physical record. Fall back to title-only ONLY when
+            // exactly one existing record can be the match; several
+            // candidates (remakes, multiple editions) are ambiguous -- the
+            // digital copy lands as its own entry and is reported, never
+            // guessed onto a disc.
+            const rowMeta = asRecord((row.metadata as Json | null) || null);
+            if (!existing && rowMeta.digital_library) {
+              const candidates = (existingByTitle.get(normalizeTitle(row.title || "")) || [])
+                .filter((c) => !row.year || !c.year || c.year === row.year);
+              if (candidates.length === 1) {
+                existing = candidates[0];
+              } else if (candidates.length > 1) {
+                ambiguousDigital.push(row.title || "Untitled");
+              }
+            }
 
             if (existing) {
               const merged = mergeImportedRowIntoExisting(existing, row, mediaType);
@@ -501,7 +538,7 @@ export function useImportItems() {
           })),
       );
 
-      return rows.length;
+      return { count: rows.length, ambiguousDigital };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["media_items"] });
