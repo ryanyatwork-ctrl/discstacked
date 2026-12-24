@@ -2,6 +2,7 @@ import posthog from "posthog-js";
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { siteOrigin } from "@/lib/native";
 
 interface AuthContextType {
   session: Session | null;
@@ -46,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: siteOrigin },
     });
     return { error: error as Error | null };
   };
@@ -58,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const resetPassword = async (email: string) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth?reset=1`,
+      redirectTo: `${siteOrigin}/auth?reset=1`,
     });
     return { error: error as Error | null };
   };

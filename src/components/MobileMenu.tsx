@@ -9,6 +9,7 @@ import { useProfile } from "@/hooks/useProfile";
 import { useAdmin } from "@/hooks/useAdmin";
 import { exportAsCSV, exportAsJSON } from "@/lib/export-utils";
 import { DbMediaItem } from "@/hooks/useMediaItems";
+import { siteOrigin } from "@/lib/native";
 
 interface MobileMenuProps {
   onImport?: () => void;
@@ -41,7 +42,7 @@ export function MobileMenu({
       toast({ title: "Error", description: "Share token not available", variant: "destructive" });
       return;
     }
-    const url = `${window.location.origin}/share/${profile.share_token}`;
+    const url = `${siteOrigin}/share/${profile.share_token}`;
     navigator.clipboard.writeText(url);
     toast({ title: "Link copied!", description: "Share this link so others can view your collection." });
   };

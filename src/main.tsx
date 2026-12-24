@@ -5,6 +5,7 @@ import { PostHogProvider } from "posthog-js/react";
 import { registerSW } from "virtual:pwa-register";
 import App from "./App.tsx";
 import "./index.css";
+import { isNativeApp } from "./lib/native";
 
 const posthogKey = import.meta.env.VITE_POSTHOG_KEY || "phc_w3P5BnZop9Bn7XZr4Tjguo2BfK6ut3JgqJKgNztR2XBR";
 if (typeof window !== "undefined") {
@@ -17,7 +18,8 @@ if (typeof window !== "undefined") {
   });
 }
 
-if ("serviceWorker" in navigator) {
+// The store apps ship their files inside the app, so they need no service worker.
+if ("serviceWorker" in navigator && !isNativeApp) {
   registerSW({
     immediate: true,
     onRegisterError: (error) => console.warn("Service worker registration skipped:", error),
