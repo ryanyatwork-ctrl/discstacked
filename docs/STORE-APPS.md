@@ -56,3 +56,4 @@ The iPhone app needs a Mac (or a cloud Mac service) and an Apple Developer accou
 - Google Play data safety: email address and collection data (account), crash/analytics via PostHog.
 - Screenshots: phone screenshots from the app, 1080x1920 or larger.
 - Store icons: `store-assets/app-store-icon-1024.png`, `store-assets/play-icon-512.png`.
+- Store listing copy and screenshot plan: `docs/STORE-LISTING.md`.
