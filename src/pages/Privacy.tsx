@@ -40,7 +40,7 @@ export default function Privacy() {
         <p className="text-muted-foreground text-sm">Your collection data is private by default. If you enable sharing, only the collections you explicitly choose will be visible via your unique share link.</p>
 
         <h3 className="text-foreground text-base mt-6">7. Data Deletion</h3>
-        <p className="text-muted-foreground text-sm">You may delete your account and all associated data at any time by contacting <a href="mailto:support@discstacked.app" className="text-primary hover:underline">support@discstacked.app</a>.</p>
+        <p className="text-muted-foreground text-sm">You may delete your account and all associated data at any time in Settings → Delete Account, which takes effect right away. You can also email <a href="mailto:support@discstacked.app" className="text-primary hover:underline">support@discstacked.app</a>.</p>
 
         <h3 className="text-foreground text-base mt-6">8. Changes to This Policy</h3>
         <p className="text-muted-foreground text-sm">We may update this policy from time to time. We will notify users of significant changes via the application.</p>

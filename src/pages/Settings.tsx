@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { TABS, MediaTab, coerceMediaTab, DEFAULT_MEDIA_TAB } from "@/lib/types";
 import { reapplyBarcodeDetailsForUser } from "@/lib/barcode-reapply";
+import { DeleteAccountSection } from "@/components/DeleteAccountSection";
 import { CollectionViewMode, coerceCollectionViewMode, DEFAULT_COLLECTION_VIEW } from "@/lib/view-mode";
 
 const PASSWORD_RULES = [
@@ -536,6 +537,9 @@ export default function Settings() {
             Sign Out
           </Button>
         </section>
+
+        {/* Delete Account */}
+        <DeleteAccountSection />
 
         {/* Legal */}
         <section className="text-center text-xs text-muted-foreground space-y-1 pb-4">
