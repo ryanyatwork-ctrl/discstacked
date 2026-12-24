@@ -1,8 +1,8 @@
 -- 2026-12-24: In-app account deletion for DiscStacked
 -- (Apple App Store guideline 5.1.1(v), Google Play account deletion policy).
 --
--- NOT APPLIED. Needs Ryan's yes, then it is applied to bellevillesystems-prod
--- (ykyneinxsgcdjejmlxkg). Safe to run more than once.
+-- Applied to bellevillesystems-prod (ykyneinxsgcdjejmlxkg) on 2026-12-24 with
+-- Ryan's yes. Safe to run more than once.
 --
 -- auth.users is shared by several Belleville apps. To keep them apart:
 --   * this deletes only DiscStacked's own rows for the caller,
