@@ -3,6 +3,7 @@ import { Sparkles, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
+import { isNativeApp } from "@/lib/native";
 
 interface GenerateCoverArtButtonProps {
   title: string;
@@ -69,6 +70,10 @@ export function GenerateCoverArtButton({
       setGenerating(false);
     }
   };
+
+  // AI cover art stays on discstacked.app only. The store apps leave it out, because Google Play
+  // and the App Store expect apps that make AI images to offer a way to report bad results.
+  if (isNativeApp) return null;
 
   return (
     <Button

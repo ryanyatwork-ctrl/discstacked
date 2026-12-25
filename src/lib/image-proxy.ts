@@ -1,3 +1,5 @@
+import { isNativeApp } from "@/lib/native";
+
 /**
  * Rewrites third-party artwork URLs to route through the same-origin
  * /img/* Cloudflare Pages Function. Same-origin requests can't be
@@ -76,9 +78,13 @@ export function toProxiedImageUrl(input?: string | null): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // Already same-origin or relative — leave alone.
-  if (trimmed.startsWith("/")) return trimmed;
+  // Already same-origin or relative — leave alone. Inside the store apps the page
+  // origin is internal, so point stored /img/ paths at the website's proxy.
+  if (trimmed.startsWith("/")) return isNativeApp && trimmed.startsWith("/img/") ? `https://discstacked.app${trimmed}` : trimmed;
   if (trimmed.startsWith("data:") || trimmed.startsWith("blob:")) return trimmed;
+
+  // The store apps aren't affected by browser ad blockers, so load artwork directly.
+  if (isNativeApp) return trimmed;
 
   // Dev escape hatch — `vite dev` doesn't run Pages Functions, so /img/* 404s.
   // Vitest also sets DEV, so key this to Vite's development mode instead.
