@@ -9,6 +9,7 @@ import { toast } from "@/hooks/use-toast";
 import { Search, Upload, Loader2, ArrowLeft } from "lucide-react";
 import { MediaItem } from "@/lib/types";
 import { GenerateCoverArtButton } from "@/components/GenerateCoverArtButton";
+import { isNativeApp } from "@/lib/native";
 import { useAuth } from "@/hooks/useAuth";
 
 interface GameResult {
@@ -480,8 +481,9 @@ export function CoverSearchDialog({ item, open, onClose }: CoverSearchDialogProp
                 </div>
               )}
 
-              {/* AI Generate */}
-              <div className="border-t border-border pt-4">
+              {/* AI Generate (website only; the store apps leave it out) */}
+              {!isNativeApp && (
+                <div className="border-t border-border pt-4">
                 <p className="text-xs text-muted-foreground mb-2">Generate a unique AI cover:</p>
                 <GenerateCoverArtButton
                   title={item.title}
@@ -506,6 +508,7 @@ export function CoverSearchDialog({ item, open, onClose }: CoverSearchDialogProp
                   variant="outline"
                 />
               </div>
+              )}
 
               {/* Upload custom */}
               <div className="border-t border-border pt-4">
