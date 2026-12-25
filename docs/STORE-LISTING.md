@@ -67,10 +67,7 @@ Movie and TV details come from TMDB, game details from IGDB and RAWG, and music 
   Both stores require it before submission.
 - CSV and JSON export may not save inside the Android app (see docs/STORE-APPS.md), so the
   listing doesn't mention export.
-- The detail screen can generate cover art with an outside AI image service. Google Play's
-  AI-generated content policy asks apps with that kind of feature to let people report offensive
-  results, and Apple reviews it the same way. Before submitting, either add a report option or
-  hide that button in the store apps. The listing doesn't mention it.
+- AI cover art is left out of the store apps (Dec 25); it stays on discstacked.app.
 
 ## Other fields
 
